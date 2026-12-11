@@ -9,7 +9,7 @@ Static website based on the supplied Cartonne HTML design. Serve this repository
 
 ## Quote requests
 
-Both forms validate required details and open an email draft addressed to hello@cartonne.in. Visitors must send the email in their configured mail app. There is no backend submission or lead storage; call links provide a fallback. This replaces the reference HTML's simulated successful submission.
+Both forms validate required details. When `SHEET_URL` near the top of `app.js` holds a Google Apps Script web app URL, each request is saved as a row in a Google Sheet. The request includes UTM tags and Google and Meta click IDs, so that qualified leads can be reported back to Google Ads and Meta. While `SHEET_URL` is empty, the forms open an email draft addressed to hello@cartonne.in instead. Setup steps, the script and a sample sheet are in `google-apps-script/`.
 
 ## Validation
 
