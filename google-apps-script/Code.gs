@@ -1,10 +1,15 @@
 /**
- * Cartonne quote form -> Google Sheet -> Meta Conversions API.
+ * Cartonne leads -> Google Sheet -> Meta Conversions API and Google Ads.
  *
- * 1. The website posts every quote request here (doPost). Each one becomes a row.
+ * 1. The website (and, through Zapier/Make, Meta instant forms) posts every lead here (doPost).
+ *    Each one becomes a row.
  * 2. The team works the lead and sets its Disposition from the dropdown.
- * 3. When a row's Disposition becomes "Qualified", the lead is sent to Meta
- *    as a conversion event, and the row records whether Meta accepted it.
+ * 3. When a row's Disposition becomes "Qualified":
+ *    - Meta leads (instant form, or a website visit from a Meta ad) are sent to the Meta
+ *      Conversions API straight away.
+ *    - Google Ads leads (with a Google click ID) are added to the "Google Ads upload" tab,
+ *      which Google Ads imports on a schedule.
+ *    Each row records what happened in Meta status and Google Ads status.
  *
  * Setup steps are in README.md. Run setup() once from the Apps Script editor.
  */
@@ -21,6 +26,14 @@ const QUALIFIED = 'Qualified';
 const META_EVENT_NAME = 'QualifiedLead';
 const META_API_VERSION = 'v23.0';
 
+// Google Ads: the exact name of the import conversion action you create in Google Ads.
+const GOOGLE_CONVERSION_NAME = 'Qualified lead';
+const GOOGLE_UPLOAD_SHEET = 'Google Ads upload';
+// Optional value per qualified lead, for value-based bidding. Leave '' for none.
+const GOOGLE_CONVERSION_VALUE = '';
+const GOOGLE_CONVERSION_CURRENCY = 'INR';
+const TIME_ZONE = 'Asia/Kolkata';
+
 // Optional: an address to email on every new request. Leave empty for none.
 const NOTIFY_EMAIL = '';
 
@@ -28,6 +41,7 @@ const NOTIFY_EMAIL = '';
 const COLUMNS = [
   { header: 'Received',        key: '' },
   { header: 'Lead ID',         key: '' },
+  { header: 'Source',          key: '' },
   { header: 'Name',            key: 'name' },
   { header: 'Phone',           key: 'phone' },
   { header: 'Email',           key: 'email' },
@@ -38,6 +52,7 @@ const COLUMNS = [
   { header: 'Qualified at',    key: '' },
   { header: 'Meta status',     key: '' },
   { header: 'Meta sent at',    key: '' },
+  { header: 'Google Ads status', key: '' },
   { header: 'Form',            key: 'form' },
   { header: 'Page',            key: 'page' },
   { header: 'Landing page',    key: 'landing' },
@@ -47,9 +62,13 @@ const COLUMNS = [
   { header: 'UTM campaign',    key: 'utm_campaign' },
   { header: 'UTM content',     key: 'utm_content' },
   { header: 'UTM term',        key: 'utm_term' },
+  { header: 'gclid',           key: 'gclid' },
+  { header: 'gbraid',          key: 'gbraid' },
+  { header: 'wbraid',          key: 'wbraid' },
   { header: 'fbclid',          key: 'fbclid' },
   { header: 'fbc',             key: 'fbc' },
   { header: 'fbp',             key: 'fbp' },
+  { header: 'Meta lead ID',    key: 'meta_lead_id' },
   { header: 'User agent',      key: 'user_agent' },
   { header: 'Event ID',        key: 'event_id' },
 ];
@@ -73,7 +92,10 @@ function doPost(e) {
     row[col['Lead ID']] = 'CT-' + Utilities.formatDate(new Date(), 'Asia/Kolkata', 'yyMMdd-HHmmss') + '-' +
       Math.random().toString(36).slice(2, 5).toUpperCase();
     row[col['Disposition']] = 'New';
+    row[col['Source']] = clean_(p.source) || sourceOf_(p);
     if (!row[col['Event ID']]) row[col['Event ID']] = Utilities.getUuid();
+    // Instant-form leads arrive with an ISO date string from Zapier/Make; keep the real lead time.
+    if (p.created_time && !isNaN(Date.parse(p.created_time))) row[col['Received']] = new Date(p.created_time);
     sheet.appendRow(row);
     sheet.getRange(sheet.getLastRow(), col['Disposition'] + 1).setDataValidation(dispositionRule_());
 
@@ -135,7 +157,7 @@ function setup() {
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Cartonne')
-    .addItem('Send qualified leads to Meta now', 'sendPendingQualified')
+    .addItem('Send qualified leads to Meta and Google Ads now', 'sendPendingQualified')
     .addItem('Set up sheet', 'setup')
     .addToUi();
 }
@@ -160,29 +182,94 @@ function onDispositionEdit(e) {
   }
 }
 
-/** Menu action: sends every Qualified row that Meta has not accepted yet (for example after a failure). */
+/** Menu action: retries every Qualified row that has not gone through yet (for example after a failure). */
 function sendPendingQualified() {
   const sheet = getSheet_();
   const col = columnIndex_(sheet);
-  let sent = 0, failed = 0;
+  let done = 0, failed = 0;
   for (let r = 2; r <= sheet.getLastRow(); r++) {
     const res = processRow_(sheet, col, r);
-    if (res === true) sent++; else if (res === false) failed++;
+    done += res.done; failed += res.failed;
   }
-  SpreadsheetApp.getActive().toast(sent + ' sent to Meta, ' + failed + ' failed. See the Meta status column.', 'Cartonne', 8);
+  SpreadsheetApp.getActive().toast(done + ' sent or queued, ' + failed + ' failed. See the status columns.', 'Cartonne', 8);
 }
 
-// Returns true (sent), false (failed) or null (nothing to do).
-function processRow_(sheet, col, r) {
-  const values = sheet.getRange(r, 1, 1, sheet.getLastColumn()).getValues()[0];
-  if (String(values[col['Disposition']]).trim() !== QUALIFIED) return null;
-  if (String(values[col['Meta status']]).indexOf('Sent') === 0) return null; // never send a lead twice
+// Statuses that mean "finished, never do this again" for a row.
+const FINAL_META = /^(Sent|Skipped)/;
+const FINAL_GOOGLE = /^(Queued|Skipped)/;
 
-  if (!values[col['Qualified at']]) sheet.getRange(r, col['Qualified at'] + 1).setValue(new Date());
-  const result = sendToMeta_(rowObject_(values, col));
-  sheet.getRange(r, col['Meta status'] + 1).setValue(result.status);
-  if (result.ok) sheet.getRange(r, col['Meta sent at'] + 1).setValue(new Date());
-  return result.ok;
+function processRow_(sheet, col, r) {
+  const out = { done: 0, failed: 0 };
+  const values = sheet.getRange(r, 1, 1, sheet.getLastColumn()).getValues()[0];
+  if (String(values[col['Disposition']]).trim() !== QUALIFIED) return out;
+
+  let qualifiedAt = values[col['Qualified at']];
+  if (!qualifiedAt) {
+    qualifiedAt = new Date();
+    sheet.getRange(r, col['Qualified at'] + 1).setValue(qualifiedAt);
+    values[col['Qualified at']] = qualifiedAt;
+  }
+  const lead = rowObject_(values, col);
+
+  if (!FINAL_META.test(String(lead['Meta status']))) {
+    const m = isMetaLead_(lead) ? sendToMeta_(lead) : { ok: true, status: 'Skipped: not a Meta lead' };
+    sheet.getRange(r, col['Meta status'] + 1).setValue(m.status);
+    if (m.ok && m.status.indexOf('Sent') === 0) sheet.getRange(r, col['Meta sent at'] + 1).setValue(new Date());
+    m.ok ? out.done++ : out.failed++;
+  }
+  if (!FINAL_GOOGLE.test(String(lead['Google Ads status']))) {
+    sheet.getRange(r, col['Google Ads status'] + 1).setValue(queueForGoogle_(lead));
+    out.done++;
+  }
+  return out;
+}
+
+function isMetaLead_(lead) {
+  return !!(lead['Meta lead ID'] || lead['fbc'] || lead['fbp'] || lead['fbclid'] ||
+    /facebook|instagram|meta|^fb$|^ig$/i.test(String(lead['UTM source'] || '')));
+}
+
+function sourceOf_(p) {
+  if (p.meta_lead_id) return 'Meta instant form';
+  if (p.gclid || p.gbraid || p.wbraid) return 'Google Ads';
+  if (p.fbclid || /facebook|instagram|meta|^fb$|^ig$/i.test(p.utm_source || '')) return 'Meta ads (website)';
+  if (p.utm_source) return 'Website (' + clean_(p.utm_source) + ')';
+  return 'Website';
+}
+
+// ---- Qualified -> Google Ads (scheduled import from the "Google Ads upload" tab) ---------------
+
+function queueForGoogle_(lead) {
+  const gclid = String(lead['gclid'] || '').trim();
+  if (!gclid) {
+    return (lead['gbraid'] || lead['wbraid'])
+      ? 'Skipped: iOS click (gbraid/wbraid only), which sheet uploads cannot match'
+      : 'Skipped: no Google click ID';
+  }
+  const up = getUploadSheet_();
+  const when = Utilities.formatDate(new Date(lead['Qualified at']), TIME_ZONE, 'yyyy-MM-dd HH:mm:ss');
+  const email = String(lead['Email'] || '').trim().toLowerCase();
+  const phone = normalisePhone_(lead['Phone']);
+  const r = up.getLastRow() + 1;
+  up.getRange(r, 1, 1, 8).setNumberFormat('@').setValues([[
+    gclid, GOOGLE_CONVERSION_NAME, when, String(GOOGLE_CONVERSION_VALUE), GOOGLE_CONVERSION_VALUE === '' ? '' : GOOGLE_CONVERSION_CURRENCY,
+    email ? hashList_([email])[0] : '', phone ? hashList_(['+' + phone])[0] : '', String(lead['Lead ID'] || ''),
+  ]]);
+  return 'Queued ' + Utilities.formatDate(new Date(), TIME_ZONE, 'dd MMM yyyy, HH:mm') + ' for the next Google Ads import';
+}
+
+// Google's import template: a parameters row, then the column headers, then one row per conversion.
+function getUploadSheet_() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let up = ss.getSheetByName(GOOGLE_UPLOAD_SHEET);
+  if (!up) {
+    up = ss.insertSheet(GOOGLE_UPLOAD_SHEET);
+    up.getRange(1, 1).setValue('Parameters:TimeZone=' + TIME_ZONE);
+    up.getRange(2, 1, 1, 8).setValues([['Google Click ID', 'Conversion Name', 'Conversion Time', 'Conversion Value',
+      'Conversion Currency', 'Email', 'Phone Number', 'Order ID']]).setFontWeight('bold');
+    up.setFrozenRows(2);
+  }
+  return up;
 }
 
 function sendToMeta_(lead) {
@@ -206,12 +293,16 @@ function sendToMeta_(lead) {
   if (lead['User agent']) userData.client_user_agent = String(lead['User agent']);
   Object.keys(userData).forEach(function (k) { if (Array.isArray(userData[k]) && !userData[k].length) delete userData[k]; });
 
+  const metaLeadId = String(lead['Meta lead ID'] || '').replace(/\D/g, '');
+  if (metaLeadId) userData.lead_id = metaLeadId; // instant form: Meta matches on its own lead ID
+
   const event = {
     event_name: META_EVENT_NAME,
     event_time: Math.floor(Date.now() / 1000),
     event_id: String(lead['Event ID'] || lead['Lead ID']),
-    // "website" needs the visitor's browser details; older rows without them go as system_generated.
-    action_source: userData.client_user_agent ? 'website' : 'system_generated',
+    // Instant-form leads and rows without browser details go as CRM ("system_generated") events.
+    // "website" needs the visitor's browser details.
+    action_source: (metaLeadId || !userData.client_user_agent) ? 'system_generated' : 'website',
     user_data: userData,
     custom_data: {
       lead_id: String(lead['Lead ID'] || ''),
@@ -221,6 +312,10 @@ function sendToMeta_(lead) {
       utm_campaign: String(lead['UTM campaign'] || ''),
     },
   };
+  if (metaLeadId) {
+    event.custom_data.event_source = 'crm';
+    event.custom_data.lead_event_source = 'Cartonne Google Sheet';
+  }
   if (lead['Page']) event.event_source_url = String(lead['Page']);
 
   const payload = { data: [event], access_token: token };

@@ -8,8 +8,8 @@ function initializeReference(){
      While it is empty, the forms fall back to opening an email draft. */
   var SHEET_URL='';
 
-  /* Ad attribution for the Sheet (and Meta Conversions API later): first-touch landing page,
-     referrer, UTM tags and the Meta click id. Kept in localStorage for 90 days, as Meta's own cookie is. */
+  /* Ad attribution for the Sheet, Meta Conversions API and Google Ads conversion import: first-touch
+     landing page, referrer and UTM tags, plus the latest Google (gclid/gbraid/wbraid) and Meta (fbclid) click ids. Kept in localStorage for 90 days, as Meta's own cookie is. */
   var ATTR_KEY='cartonne_attr',attr={};
   try{attr=JSON.parse(localStorage.getItem(ATTR_KEY)||'{}')||{}}catch(e){attr={}}
   (function(){
@@ -17,6 +17,7 @@ function initializeReference(){
     if(fresh)attr={ts:now,landing:location.href,referrer:document.referrer};
     var utm=['utm_source','utm_medium','utm_campaign','utm_content','utm_term'];
     if(utm.some(function(k){return q.get(k)}))utm.forEach(function(k){attr[k]=q.get(k)||''});
+    ['gclid','gbraid','wbraid'].forEach(function(k){if(q.get(k)){attr.gclid=attr.gbraid=attr.wbraid='';attr[k]=q.get(k);attr.click_ts=now}});
     var fbclid=q.get('fbclid');
     if(fbclid&&fbclid!==attr.fbclid){attr.fbclid=fbclid;attr.fbc='fb.1.'+now+'.'+fbclid;attr.ts=now}
     try{localStorage.setItem(ATTR_KEY,JSON.stringify(attr))}catch(e){}
@@ -123,7 +124,7 @@ function initializeReference(){
       var body=new URLSearchParams(data);
       body.append('form',form.closest('#drawer')?'Quote drawer':'Contact section');
       body.append('page',location.href);
-      ['landing','referrer','utm_source','utm_medium','utm_campaign','utm_content','utm_term','fbclid'].forEach(function(k){body.append(k,attr[k]||'')});
+      ['landing','referrer','utm_source','utm_medium','utm_campaign','utm_content','utm_term','gclid','gbraid','wbraid','fbclid'].forEach(function(k){body.append(k,attr[k]||'')});
       body.append('fbc',cookie('_fbc')||attr.fbc||'');
       body.append('fbp',cookie('_fbp'));
       body.append('user_agent',navigator.userAgent);
