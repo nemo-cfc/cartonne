@@ -7,6 +7,22 @@ function initializeReference(){
   /* Paste the Google Apps Script web app URL here (see google-apps-script/README.md).
      While it is empty, the forms fall back to opening an email draft. */
   var SHEET_URL='';
+
+  /* Ad attribution for the Sheet (and Meta Conversions API later): first-touch landing page,
+     referrer, UTM tags and the Meta click id. Kept in localStorage for 90 days, as Meta's own cookie is. */
+  var ATTR_KEY='cartonne_attr',attr={};
+  try{attr=JSON.parse(localStorage.getItem(ATTR_KEY)||'{}')||{}}catch(e){attr={}}
+  (function(){
+    var q=new URLSearchParams(location.search),now=Date.now(),fresh=!attr.ts||now-attr.ts>7776e6;
+    if(fresh)attr={ts:now,landing:location.href,referrer:document.referrer};
+    var utm=['utm_source','utm_medium','utm_campaign','utm_content','utm_term'];
+    if(utm.some(function(k){return q.get(k)}))utm.forEach(function(k){attr[k]=q.get(k)||''});
+    var fbclid=q.get('fbclid');
+    if(fbclid&&fbclid!==attr.fbclid){attr.fbclid=fbclid;attr.fbc='fb.1.'+now+'.'+fbclid;attr.ts=now}
+    try{localStorage.setItem(ATTR_KEY,JSON.stringify(attr))}catch(e){}
+  })();
+  function cookie(n){var m=document.cookie.match('(?:^|; )'+n+'=([^;]*)');return m?decodeURIComponent(m[1]):''}
+  function uid(){return (window.crypto&&crypto.randomUUID)?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)}
   $('#yr').textContent=new Date().getFullYear();
 
   /* header shadow + mobile bar */
@@ -107,6 +123,11 @@ function initializeReference(){
       var body=new URLSearchParams(data);
       body.append('form',form.closest('#drawer')?'Quote drawer':'Contact section');
       body.append('page',location.href);
+      ['landing','referrer','utm_source','utm_medium','utm_campaign','utm_content','utm_term','fbclid'].forEach(function(k){body.append(k,attr[k]||'')});
+      body.append('fbc',cookie('_fbc')||attr.fbc||'');
+      body.append('fbp',cookie('_fbp'));
+      body.append('user_agent',navigator.userAgent);
+      body.append('event_id',uid());
       btn.setAttribute('aria-busy','true');lbl.textContent='Sending';
       /* Apps Script answers without CORS headers, so the response is opaque: a network error is the only failure we can see. */
       fetch(SHEET_URL,{method:'POST',mode:'no-cors',body:body}).then(function(){
