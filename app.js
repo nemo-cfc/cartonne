@@ -4,6 +4,9 @@ function initializeReference(){
 (function(){
   var $=function(s,c){return (c||document).querySelector(s)},$$=function(s,c){return Array.prototype.slice.call((c||document).querySelectorAll(s))};
   var root=document.documentElement,body=document.body;
+  /* Paste the Google Apps Script web app URL here (see google-apps-script/README.md).
+     While it is empty, the forms fall back to opening an email draft. */
+  var SHEET_URL='';
   $('#yr').textContent=new Date().getFullYear();
 
   /* header shadow + mobile bar */
@@ -59,6 +62,7 @@ function initializeReference(){
   });
 
   /* forms */
+  if(SHEET_URL)$$('.lead-form .form-sub').forEach(function(p){p.textContent='We reply within 4 working hours. Your details go straight to the Cartonne team.'});
   function digits(v){v=v.replace(/\D/g,'');if(v.length===12&&v.indexOf('91')===0)v=v.slice(2);if(v.length===11&&v[0]==='0')v=v.slice(1);return v}
   function checkField(field){
     var input=$('input,select,textarea',field);if(!input||!input.required)return true;
@@ -92,13 +96,24 @@ function initializeReference(){
       var fields=$$('.field',form),bad=fields.filter(function(f){return !checkField(f)});
       if(bad.length){var i=$('input,select,textarea',bad[0]);i.focus();return}
       var btn=$('.submit',form),lbl=$('.label',btn),data=new FormData(form);
+      function done(title,msg){$('.success h3',card).textContent=title;$('.success-msg',card).textContent=msg;card.classList.add('form-done');}
+      function viaEmail(){
+        var lines=Array.from(data.entries()).map(function(pair){return pair[0]+': '+pair[1]});
+        window.location.href='mailto:hello@cartonne.in?subject='+encodeURIComponent('Custom packaging quote')+'&body='+encodeURIComponent(lines.join('\n'));
+        done('Request prepared','Your email app has been opened with your details. Send the email to request a quote, or call +91 98105 12657.');
+      }
+      if(!SHEET_URL){viaEmail();return}
+      if(btn.getAttribute('aria-busy')==='true')return;
+      var body=new URLSearchParams(data);
+      body.append('form',form.closest('#drawer')?'Quote drawer':'Contact section');
+      body.append('page',location.href);
       btn.setAttribute('aria-busy','true');lbl.textContent='Sending';
-      btn.removeAttribute('aria-busy');lbl.textContent='Get my quote';
-      var lines=Array.from(data.entries()).map(function(pair){return pair[0]+': '+pair[1]});
-      var mail='mailto:hello@cartonne.in?subject='+encodeURIComponent('Custom packaging quote')+'&body='+encodeURIComponent(lines.join('\n'));
-      window.location.href=mail;
-      $('.success-msg',card).textContent='Your email app has been opened with your details. Send the email to request a quote, or call +91 98105 12657.';
-      card.classList.add('form-done');
+      /* Apps Script answers without CORS headers, so the response is opaque: a network error is the only failure we can see. */
+      fetch(SHEET_URL,{method:'POST',mode:'no-cors',body:body}).then(function(){
+        done('Request received','Thanks. We have your details and reply within 4 working hours. For anything urgent, call +91 98105 12657.');
+      }).catch(function(){
+        done('Not sent','We could not send your details just now. Call +91 98105 12657 or email hello@cartonne.in and we will help right away.');
+      }).then(function(){btn.removeAttribute('aria-busy');lbl.textContent='Get my quote';});
 
     });
     var r=$('.reset-form',card);if(r)r.addEventListener('click',function(){resetForm(card)});
