@@ -5,7 +5,7 @@ Every lead lands as a row in one Google Sheet: the two quote forms on the websit
 - **Meta leads** (instant form, or a website visit from a Meta ad) go to Meta as a `QualifiedLead` conversion straight away.
 - **Google Ads leads** (the visitor arrived with a Google click ID) are added to the **Google Ads upload** tab. Google Ads imports that tab on a schedule.
 
-Both ad platforms can then optimise for leads that turn into real business, not just form fills. See `sample-leads-sheet.xlsx` for what the Sheet looks like with data in it.
+Both ad platforms can then optimise for leads that turn into real business, not just form fills. See `sample-leads-sheet.xlsx` for what the Sheet looks like with data in it, and `WEBSITE-CHANGES.md` for the website code changes, uploading to Hostinger, and the email sent to hello@cartonne.in for each new lead.
 
 Until the Sheet is set up, the forms open an email draft instead.
 

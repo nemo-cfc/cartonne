@@ -34,8 +34,9 @@ const GOOGLE_CONVERSION_VALUE = '';
 const GOOGLE_CONVERSION_CURRENCY = 'INR';
 const TIME_ZONE = 'Asia/Kolkata';
 
-// Optional: an address to email on every new request. Leave empty for none.
-const NOTIFY_EMAIL = '';
+// Every new lead is emailed here, from the Google account that owns the script.
+// Several addresses: separate them with commas. Leave '' to turn emails off.
+const NOTIFY_EMAIL = 'hello@cartonne.in';
 
 // Columns, in order, for a new sheet. key = form field name the website sends ('' = filled by this script).
 const COLUMNS = [
@@ -99,14 +100,42 @@ function doPost(e) {
     sheet.appendRow(row);
     sheet.getRange(sheet.getLastRow(), col['Disposition'] + 1).setDataValidation(dispositionRule_());
 
-    if (NOTIFY_EMAIL) {
-      MailApp.sendEmail(NOTIFY_EMAIL, 'New quote request: ' + clean_(p.name),
-        ['Name', 'Phone', 'Email', 'Format', 'Quantity', 'Page', 'UTM source', 'UTM campaign']
-          .map(function (h) { return h + ': ' + row[col[h]]; }).join('\n'));
-    }
+    if (NOTIFY_EMAIL) notify_(row, col);
     return reply({ ok: true });
   } finally {
     lock.releaseLock();
+  }
+}
+
+// Emails the new lead to NOTIFY_EMAIL. Replying to the email replies to the lead.
+// A failed email never loses the lead: the row is already saved.
+function notify_(row, col) {
+  try {
+    const v = function (h) { return String(row[col[h]] == null ? '' : row[col[h]]).replace(/^'/, ''); };
+    const esc = function (t) { return t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+    const fields = ['Name', 'Phone', 'Email', 'Format', 'Quantity', 'Source', 'Form', 'UTM campaign', 'Lead ID'];
+    const phone = v('Phone').replace(/\D/g, '');
+    const tel = phone.length === 10 ? '+91' + phone : (phone ? '+' + phone : '');
+    const html = '<p style="font:16px Arial,sans-serif">New quote request from the website.</p>' +
+      '<table style="font:14px Arial,sans-serif;border-collapse:collapse">' +
+      fields.filter(function (h) { return v(h); }).map(function (h) {
+        let cell = esc(v(h));
+        if (h === 'Phone' && tel) cell = '<a href="tel:' + tel + '">' + cell + '</a>';
+        if (h === 'Email') cell = '<a href="mailto:' + esc(v(h)) + '">' + cell + '</a>';
+        return '<tr><td style="padding:4px 16px 4px 0;color:#565C68">' + h + '</td><td style="padding:4px 0"><b>' + cell + '</b></td></tr>';
+      }).join('') + '</table>' +
+      '<p style="font:14px Arial,sans-serif"><a href="' + SpreadsheetApp.getActiveSpreadsheet().getUrl() + '">Open the leads sheet</a></p>';
+    const options = {
+      to: NOTIFY_EMAIL,
+      name: 'Cartonne website',
+      subject: 'New quote request: ' + v('Name') + (v('Format') ? ' (' + v('Format') + (v('Quantity') ? ', ' + v('Quantity') : '') + ')' : ''),
+      body: fields.filter(function (h) { return v(h); }).map(function (h) { return h + ': ' + v(h); }).join('\n'),
+      htmlBody: html,
+    };
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v('Email'))) options.replyTo = v('Email');
+    MailApp.sendEmail(options);
+  } catch (err) {
+    console.error('Lead email failed: ' + err);
   }
 }
 
