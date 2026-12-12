@@ -4,9 +4,9 @@ function initializeReference(){
 (function(){
   var $=function(s,c){return (c||document).querySelector(s)},$$=function(s,c){return Array.prototype.slice.call((c||document).querySelectorAll(s))};
   var root=document.documentElement,body=document.body;
-  /* Paste the Google Apps Script web app URL here (see google-apps-script/README.md).
-     While it is empty, the forms fall back to opening an email draft. */
-  var SHEET_URL='';
+  /* Google Apps Script web app that saves each request to the leads Sheet (see google-apps-script/README.md).
+     If this is emptied (''), the forms fall back to opening an email draft. */
+  var SHEET_URL='https://script.google.com/macros/s/AKfycbx-cBOAo7TaQqjcqcIp25zMrjUHW9ePSAweTlY8wg1vfIENOZC6EgYn8EcgBPGIFLt2/exec';
 
   /* Ad attribution for the Sheet, Meta Conversions API and Google Ads conversion import: first-touch
      landing page, referrer and UTM tags, plus the latest Google (gclid/gbraid/wbraid) and Meta (fbclid) click ids. Kept in localStorage for 90 days, as Meta's own cookie is. */

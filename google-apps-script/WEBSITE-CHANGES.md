@@ -2,7 +2,7 @@
 
 All changes are in `app.js`.
 
-## Edit 1 of 4: the Sheet address and ad tracking
+## Edit 1 of 3: the Sheet address and ad tracking
 
 In `app.js`, find this line near the top:
 
@@ -13,9 +13,9 @@ In `app.js`, find this line near the top:
 Directly **below** it, add:
 
 ```js
-  /* Paste the Google Apps Script web app URL here (see google-apps-script/README.md).
-     While it is empty, the forms fall back to opening an email draft. */
-  var SHEET_URL='';
+  /* Google Apps Script web app that saves each request to the leads Sheet.
+     If this is emptied (''), the forms fall back to opening an email draft. */
+  var SHEET_URL='https://script.google.com/macros/s/AKfycbx-cBOAo7TaQqjcqcIp25zMrjUHW9ePSAweTlY8wg1vfIENOZC6EgYn8EcgBPGIFLt2/exec';
 
   /* Ad attribution for the Sheet, Meta Conversions API and Google Ads conversion import: first-touch
      landing page, referrer and UTM tags, plus the latest Google (gclid/gbraid/wbraid) and Meta (fbclid) click ids. Kept in localStorage for 90 days, as Meta's own cookie is. */
@@ -35,7 +35,7 @@ Directly **below** it, add:
   function uid(){return (window.crypto&&crypto.randomUUID)?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2)}
 ```
 
-## Edit 2 of 4: the note under the forms
+## Edit 2 of 3: the note under the forms
 
 Find this line:
 
@@ -49,7 +49,7 @@ Directly **below** it, add:
   if(SHEET_URL)$$('.lead-form .form-sub').forEach(function(p){p.textContent='We reply within 4 working hours. Your details go straight to the Cartonne team.'});
 ```
 
-## Edit 3 of 4: sending the form
+## Edit 3 of 3: sending the form
 
 In the form's submit handler, find these lines:
 
@@ -89,12 +89,4 @@ In the form's submit handler, find these lines:
       }).catch(function(){
         done('Not sent','We could not send your details just now. Call +91 98105 12657 or email hello@cartonne.in and we will help right away.');
       }).then(function(){btn.removeAttribute('aria-busy');lbl.textContent='Get my quote';});
-```
-
-## Edit 4 of 4: paste your Sheet's address
-
-Put your Apps Script web app URL (it ends in `/exec`) between the quotes from Edit 1:
-
-```js
-  var SHEET_URL='https://script.google.com/macros/s/AKfy.../exec';
 ```
