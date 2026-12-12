@@ -1,15 +1,6 @@
-# Website changes for the Google Sheet
+# Website code changes for the Google Sheet
 
-These are the changes that connect the Cartonne website's quote forms to the Google Sheet. Only **one file** changes: `app.js`. `index.html` and `styles.css` stay as they are.
-
-The quickest way is to upload the ready-made `app.js` from the branch `claude/wonderful-dirac-xybblu`, as described in [Uploading to Hostinger](#uploading-to-hostinger). Use the edits below if you prefer to change your own copy by hand, for example because you have edited `app.js` yourself.
-
-## What the changes do
-
-- Both quote forms (the contact section and the "Get a quote" drawer) send each request to the Google Sheet. The visitor stays on the page and sees "Request received".
-- Each request also carries ad tracking details: landing page, referrer, UTM tags, Google click IDs (`gclid`, `gbraid`, `wbraid`) and Meta click IDs (`fbclid`, `fbc`, `fbp`). The Sheet uses these to report qualified leads to Google Ads and Meta.
-- If no Sheet address is set yet, the forms keep working as before and open an email draft to hello@cartonne.in.
-- If sending fails (for example, the visitor is offline), the visitor is asked to call or email instead.
+All changes are in `app.js`.
 
 ## Edit 1 of 4: the Sheet address and ad tracking
 
@@ -58,8 +49,6 @@ Directly **below** it, add:
   if(SHEET_URL)$$('.lead-form .form-sub').forEach(function(p){p.textContent='We reply within 4 working hours. Your details go straight to the Cartonne team.'});
 ```
 
-This replaces the note "This form prepares an email…" once the Sheet is connected, so `index.html` needs no change.
-
 ## Edit 3 of 4: sending the form
 
 In the form's submit handler, find these lines:
@@ -102,39 +91,10 @@ In the form's submit handler, find these lines:
       }).then(function(){btn.removeAttribute('aria-busy');lbl.textContent='Get my quote';});
 ```
 
-Keep the line just above (`var btn=$('.submit',form),lbl=$('.label',btn),data=new FormData(form);`) as it is.
-
 ## Edit 4 of 4: paste your Sheet's address
 
-After you deploy the Apps Script (steps in `README.md` in this folder), copy its web app URL. It ends in `/exec`. Put it between the quotes from Edit 1:
+Put your Apps Script web app URL (it ends in `/exec`) between the quotes from Edit 1:
 
 ```js
   var SHEET_URL='https://script.google.com/macros/s/AKfy.../exec';
 ```
-
-## Uploading to Hostinger
-
-1. Get the finished `app.js`: download it from https://github.com/nemo-cfc/cartonne/blob/claude/wonderful-dirac-xybblu/app.js with the download button, or use your copy with the four edits.
-2. Make sure Edit 4 is done: `SHEET_URL` holds your `/exec` address.
-3. In Hostinger **hPanel**, open **Websites > Manage > File Manager** and go to `public_html`.
-4. Download a backup of the current `app.js` (right-click > Download), then upload the new one in its place.
-5. If the site uses Hostinger's cache or CDN, clear it (**Performance > Cache Manager** or **CDN > Purge cache** in hPanel).
-6. Open the site in a private window and send a test request. Within a few seconds it should appear in the Sheet, and the email should reach hello@cartonne.in.
-
-To undo, upload the backup `app.js` again.
-
-## Email notification for each lead
-
-Yes. The Google Sheet script emails every new lead to **hello@cartonne.in** as soon as it arrives, so it lands in your Hostinger webmail. The website code needs no change for this: it is in the Apps Script (`Code.gs`), and it is on by default:
-
-```js
-const NOTIFY_EMAIL = 'hello@cartonne.in';
-```
-
-- **What arrives:** the subject reads "New quote request: Name (Format, Quantity)". The email lists the name, phone, email, format, quantity, source and Lead ID, with a link to the Sheet. It covers instant-form leads from Zapier or Make too.
-- **Replying:** pressing Reply in webmail answers the customer directly, when they gave an email.
-- **Sender:** emails come from the Google account that owns the script, with "Cartonne website" as the sender name. Apps Script cannot send through Hostinger's mail server, so the sender cannot be hello@cartonne.in itself.
-- **First email:** check the Spam folder in Hostinger webmail. Mark the email as not spam, or add the Google account's address to your contacts, so later ones arrive in the inbox.
-- **More people:** separate addresses with commas: `'hello@cartonne.in, sales@cartonne.in'`.
-- **Daily limit:** about 100 emails a day from a free Gmail account, and 1,500 from Google Workspace. That is plenty for a quote form. If the limit is reached, leads are still saved in the Sheet; only the email is skipped.
-- **Permission:** after pasting the new `Code.gs`, run `setup` once more. Google then asks for permission to send email. Then go to **Deploy > Manage deployments**, edit the deployment, and choose **New version**, so the live web app uses the new code.
